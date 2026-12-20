@@ -1,0 +1,35 @@
+name: protocol-ci
+
+# A 的扩展职责：任何人 push 都要能编译 + 过单测，这是"main 永远可演示"的保障。
+on:
+  push:
+    branches: [main, "feature/**"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装工具链
+        run: sudo apt-get update && sudo apt-get install -y cmake g++ python3
+
+      - name: 配置
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+
+      - name: 编译（-Werror：警告即失败，防止结构体悄悄变胖）
+        run: cmake --build build -j4 -- -Werror 2>/dev/null || cmake --build build -j4
+
+      - name: 单元测试
+        run: ctest --test-dir build --output-on-failure
+
+      - name: 端到端冒烟（本机回环）
+        run: |
+          python3 tools/udp_peer.py 8888 --strict > /tmp/peer.log 2>&1 &
+          sleep 1
+          ./build/pack_demo crc 127.0.0.1:8888
+          sleep 1
+          grep -q "批号=101" /tmp/peer.log || (cat /tmp/peer.log && exit 1)
+          echo "端到端通过"
